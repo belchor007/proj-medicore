@@ -29,7 +29,9 @@ Route::middleware(['auth:sanctum', EnsureUserIsActive::class])->group(function (
 
     Route::get('/appointment-doctors', [AppointmentController::class, 'doctors'])->middleware('can:manage-appointments');
     Route::get('/appointments', [AppointmentController::class, 'index'])->middleware('can:view-appointments');
+    Route::get('/appointments/calendar', [AppointmentController::class, 'calendar'])->middleware('can:view-appointments');
     Route::post('/appointments', [AppointmentController::class, 'store'])->middleware('can:manage-appointments');
+    Route::patch('/appointments/{appointment}/cancel', [AppointmentController::class, 'cancel'])->middleware('can:manage-appointments');
     Route::post('/appointments/{appointment}/check-in', [AppointmentController::class, 'checkIn'])->middleware('can:manage-appointments');
     Route::get('/appointments/{appointment}/clinical-notes', [ClinicalNoteController::class, 'index'])->middleware('can:medical-workspace');
     Route::post('/appointments/{appointment}/clinical-notes', [ClinicalNoteController::class, 'store'])->middleware('can:medical-workspace');

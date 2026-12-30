@@ -30,6 +30,19 @@ class AppointmentController extends Controller
         return $query->orderBy('starts_at')->orderBy('id')->get();
     }
 
+    /** Retorna contagens de consultas não canceladas por dia, sem dados dos pacientes. */
+    public function calendar(Request $request)
+    {
+        $data = $request->validate(['month' => ['required', 'date_format:Y-m']]);
+        $start = CarbonImmutable::createFromFormat('!Y-m', $data['month'], 'America/Sao_Paulo');
+        $query = Appointment::query()->where('status', '!=', 'cancelled')
+            ->where('starts_at', '>=', $start->format('Y-m-d H:i:s'))
+            ->where('starts_at', '<', $start->addMonth()->format('Y-m-d H:i:s'));
+        if ($request->user()->role === 'medico') $query->where('doctor_id', $request->user()->id);
+        return $query->selectRaw('DATE(starts_at) as date, COUNT(*) as total')
+            ->groupByRaw('DATE(starts_at)')->orderBy('date')->get();
+    }
+
     public function store(Request $request)
     {
         $data = $this->validateAppointment($request);
@@ -48,6 +61,13 @@ class AppointmentController extends Controller
         $data = $this->validateAppointment($request);
         $appointment = DB::transaction(function () use ($data, $request, $appointment) {
             $appointment = Appointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
+            if (isset($data['expected'])) {
+                $expected = $data['expected'];
+                if ((int) $appointment->patient_id !== (int) $expected['patient_id'] || (int) $appointment->doctor_id !== (int) $expected['doctor_id'] || $appointment->starts_at !== str_replace('T', ' ', $expected['starts_at']).':00' || $appointment->ends_at !== str_replace('T', ' ', $expected['ends_at']).':00' || $appointment->status !== $expected['status']) {
+                    abort(409, 'Esta consulta foi alterada por outro usuário. Atualize a agenda antes de editar novamente.');
+                }
+                unset($data['expected']);
+            }
             if (ClinicalNote::where('appointment_id', $appointment->id)->exists()) {
                 if ((int) $appointment->doctor_id !== (int) $data['doctor_id'] || (int) $appointment->patient_id !== (int) $data['patient_id']) {
                     abort(409, 'Não é possível trocar o médico ou paciente de uma consulta com evoluções registradas.');
@@ -90,6 +110,22 @@ class AppointmentController extends Controller
         return $appointment->load(['patient:id,name', 'doctor:id,name']);
     }
 
+    /** O cancelamento preserva a consulta e seus registros de auditoria. */
+    public function cancel(Request $request, Appointment $appointment)
+    {
+        $appointment = DB::transaction(function () use ($request, $appointment) {
+            $appointment = Appointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
+            if ($appointment->status === 'cancelled') return $appointment;
+            if ($appointment->status === 'completed' || ClinicalNote::where('appointment_id', $appointment->id)->exists()) {
+                abort(409, 'Não é possível cancelar uma consulta concluída ou com evoluções registradas.');
+            }
+            $appointment->update(['status' => 'cancelled']);
+            $this->audit($request, $appointment, 'cancelled');
+            return $appointment;
+        }, 3);
+        return $appointment->load(['patient:id,name', 'doctor:id,name']);
+    }
+
     private function validateAppointment(Request $request): array
     {
         $data = $request->validate([
@@ -98,6 +134,12 @@ class AppointmentController extends Controller
             'starts_at' => ['required', 'date_format:Y-m-d\TH:i'],
             'ends_at' => ['required', 'date_format:Y-m-d\TH:i', 'after:starts_at'],
             'status' => ['required', Rule::in(['scheduled', 'confirmed', 'arrived', 'completed', 'cancelled'])],
+            'expected' => ['sometimes', 'array:patient_id,doctor_id,starts_at,ends_at,status'],
+            'expected.patient_id' => ['required_with:expected', 'integer'],
+            'expected.doctor_id' => ['required_with:expected', 'integer'],
+            'expected.starts_at' => ['required_with:expected', 'date_format:Y-m-d\TH:i'],
+            'expected.ends_at' => ['required_with:expected', 'date_format:Y-m-d\TH:i'],
+            'expected.status' => ['required_with:expected', Rule::in(['scheduled', 'confirmed', 'arrived', 'completed', 'cancelled'])],
         ], ['ends_at.after' => 'O fim deve ser posterior ao início.']);
         $data['starts_at'] = str_replace('T', ' ', $data['starts_at']).':00';
         $data['ends_at'] = str_replace('T', ' ', $data['ends_at']).':00';
