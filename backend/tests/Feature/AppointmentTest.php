@@ -33,7 +33,11 @@ class AppointmentTest extends TestCase
         $id = $this->postJson('/api/appointments', $data)->assertCreated()->assertJsonPath('patient.name', 'Paciente')->json('id');
         $this->postJson('/api/appointments', [...$data, 'starts_at' => '2027-01-12T09:30', 'ends_at' => '2027-01-12T10:30'])->assertUnprocessable()->assertJsonValidationErrors('starts_at');
         $this->postJson('/api/appointments', [...$data, 'starts_at' => '2027-01-12T10:00', 'ends_at' => '2027-01-12T11:00'])->assertCreated();
-        $this->putJson('/api/appointments/'.$id, [...$data, 'status' => 'cancelled'])->assertOk()->assertJsonPath('status', 'cancelled');
+        $approval = $this->putJson('/api/appointments/'.$id, [...$data, 'status' => 'cancelled'])->assertAccepted()->json('approval_id');
+        $manager = $this->role('recepcao');
+        $manager->forceFill(['is_sector_manager' => true])->save();
+        $this->actingAs($manager, 'sanctum')->postJson('/api/approvals/'.$approval.'/approve')->assertOk();
+        $this->actingAs($reception, 'sanctum');
         $this->postJson('/api/appointments', $data)->assertCreated();
         $this->putJson('/api/appointments/'.$id, $data)->assertUnprocessable()->assertJsonValidationErrors('starts_at');
         $this->putJson('/api/appointments/'.$id, [...$data, 'starts_at' => '2027-01-12T11:00', 'ends_at' => '2027-01-12T11:30', 'status' => 'confirmed'])->assertOk();
@@ -70,7 +74,11 @@ class AppointmentTest extends TestCase
         $id = $this->postJson('/api/appointments', $data)->assertCreated()->json('id');
         $doctor->forceFill(['is_active' => false])->save();
         $this->postJson('/api/appointments', [...$data, 'starts_at' => '2027-01-12T12:00', 'ends_at' => '2027-01-12T13:00'])->assertUnprocessable()->assertJsonValidationErrors('doctor_id');
-        $this->putJson('/api/appointments/'.$id, [...$data, 'status' => 'cancelled'])->assertOk();
+        $approval = $this->putJson('/api/appointments/'.$id, [...$data, 'status' => 'cancelled'])->assertAccepted()->json('approval_id');
+        $manager = $this->role('admin');
+        $manager->forceFill(['is_sector_manager' => true])->save();
+        $this->actingAs($manager, 'sanctum')->postJson('/api/approvals/'.$approval.'/approve')->assertOk();
+        $this->actingAs($admin, 'sanctum');
         $this->deleteJson('/api/patients/'.$patient->id)->assertStatus(409);
         $this->assertDatabaseHas('patients', ['id' => $patient->id]);
     }
@@ -90,5 +98,17 @@ class AppointmentTest extends TestCase
         } finally {
             date_default_timezone_set($previousTimezone);
         }
+    }
+
+    public function test_reception_can_save_exam_or_procedure_name_for_confirmation(): void
+    {
+        $patient = Patient::create(['name' => 'Paciente', 'cpf' => '52998224725']);
+        $doctor = $this->role('medico');
+        $this->actingAs($this->role('recepcao'), 'sanctum');
+        $data = [...$this->payload($patient, $doctor), 'procedure_name' => 'Exame fictício'];
+        $id = $this->postJson('/api/appointments', $data)->assertCreated()->assertJsonPath('procedure_name', 'Exame fictício')->json('id');
+        $this->getJson('/api/reception/appointments?date=2027-01-12')->assertOk()->assertJsonPath('0.procedure_name', 'Exame fictício');
+        $this->putJson('/api/appointments/'.$id, [...$data, 'procedure_name' => 'Consulta fictícia'])->assertOk()->assertJsonPath('procedure_name', 'Consulta fictícia');
+        $this->putJson('/api/appointments/'.$id, [...$data, 'procedure_name' => str_repeat('a', 151)])->assertUnprocessable()->assertJsonValidationErrors('procedure_name');
     }
 }

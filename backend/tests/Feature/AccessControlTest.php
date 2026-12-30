@@ -43,6 +43,6 @@ class AccessControlTest extends TestCase
         $this->actingAs($this->userWithRole('financeiro'), 'sanctum')->getJson('/api/patients')->assertForbidden();
         $this->actingAs($this->userWithRole('medico'), 'sanctum')->postJson('/api/patients', [])->assertForbidden();
         $this->actingAs($this->userWithRole('recepcao'), 'sanctum')->deleteJson('/api/patients/'.$patient->id)->assertForbidden();
-        $this->actingAs($this->userWithRole('admin'), 'sanctum')->deleteJson('/api/patients/'.$patient->id)->assertOk();
+        $this->actingAs($this->userWithRole('admin'), 'sanctum')->deleteJson('/api/patients/'.$patient->id)->assertAccepted();
     }
 }

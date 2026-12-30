@@ -25,6 +25,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('view-appointments', fn (User $user): bool => in_array($user->role, ['admin', 'recepcao', 'medico'], true));
         Gate::define('manage-appointments', fn (User $user): bool => in_array($user->role, ['admin', 'recepcao'], true));
         Gate::define('medical-workspace', fn (User $user): bool => $user->role === 'medico');
+        Gate::define('finance-workspace', fn (User $user): bool => $user->role === 'financeiro');
+        Gate::define('reception-billing', fn (User $user): bool => $user->role === 'recepcao');
         Gate::define('access-patients', function (User $user): bool {
             $method = request()->method();
 

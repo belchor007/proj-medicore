@@ -58,10 +58,13 @@ class AppointmentCalendarTest extends TestCase
         $appointment = $this->appointment($doctor, '2028-05-10');
         $this->actingAs($doctor, 'sanctum')->patchJson('/api/appointments/'.$appointment->id.'/cancel')->assertForbidden();
         $user = $this->role('recepcao');
-        $this->actingAs($user, 'sanctum')->patchJson('/api/appointments/'.$appointment->id.'/cancel')->assertOk()->assertJsonPath('status', 'cancelled');
-        $this->patchJson('/api/appointments/'.$appointment->id.'/cancel')->assertOk();
+        $id = $this->actingAs($user, 'sanctum')->patchJson('/api/appointments/'.$appointment->id.'/cancel')->assertAccepted()->json('approval_id');
+        $manager = $this->role('recepcao');
+        $manager->forceFill(['is_sector_manager' => true])->save();
+        $this->actingAs($manager, 'sanctum')->postJson('/api/approvals/'.$id.'/approve')->assertOk();
+        $this->actingAs($user, 'sanctum')->patchJson('/api/appointments/'.$appointment->id.'/cancel')->assertOk();
         $this->assertDatabaseHas('appointments', ['id' => $appointment->id, 'status' => 'cancelled']);
-        $this->assertDatabaseHas('appointment_audit_logs', ['appointment_id' => $appointment->id, 'user_id' => $user->id, 'action' => 'cancelled']);
+        $this->assertDatabaseHas('appointment_audit_logs', ['appointment_id' => $appointment->id, 'user_id' => $manager->id, 'action' => 'cancelled']);
         $this->assertSame(1, DB::table('appointment_audit_logs')->where('appointment_id', $appointment->id)->count());
     }
 

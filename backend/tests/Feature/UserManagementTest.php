@@ -40,9 +40,12 @@ class UserManagementTest extends TestCase
         $admin = $this->withRole('admin');
         $user = $this->withRole('medico');
         $token = $user->createToken('test')->plainTextToken;
-        $this->actingAs($admin, 'sanctum')->putJson('/api/users/'.$user->id, [
+        $approval = $this->actingAs($admin, 'sanctum')->putJson('/api/users/'.$user->id, [
             'name' => $user->name, 'email' => $user->email, 'role' => 'financeiro', 'is_active' => false,
-        ])->assertOk()->assertJsonPath('is_active', false);
+        ])->assertAccepted()->json('approval_id');
+        $manager = $this->withRole('admin');
+        $manager->forceFill(['is_sector_manager' => true])->save();
+        $this->actingAs($manager, 'sanctum')->postJson('/api/approvals/'.$approval.'/approve')->assertOk();
         $this->assertSame(0, $user->tokens()->count());
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->getJson('/api/me')->assertUnauthorized();
@@ -66,10 +69,13 @@ class UserManagementTest extends TestCase
         $user = $this->withRole('recepcao');
         $user->forceFill(['is_active' => false])->save();
         $user->createToken('test');
-        $this->actingAs($admin, 'sanctum')->putJson('/api/users/'.$user->id, [
+        $approval = $this->actingAs($admin, 'sanctum')->putJson('/api/users/'.$user->id, [
             'name' => $user->name, 'email' => $user->email, 'role' => 'recepcao',
             'is_active' => true, 'password' => 'nova-senha-segura',
-        ])->assertOk()->assertJsonPath('is_active', true);
+        ])->assertAccepted()->json('approval_id');
+        $manager = $this->withRole('admin');
+        $manager->forceFill(['is_sector_manager' => true])->save();
+        $this->actingAs($manager, 'sanctum')->postJson('/api/approvals/'.$approval.'/approve')->assertOk();
         $this->assertTrue(Hash::check('nova-senha-segura', $user->fresh()->password));
         $this->assertSame(0, $user->tokens()->count());
     }

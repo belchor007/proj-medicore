@@ -3,8 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import api from "../services/api";
 import { todayInBrasilia } from "../services/agendaTime";
 import { dashboardStats } from "../services/dashboardStats";
+import FinanceOverview from "./FinanceOverview";
+import { statusLabels as statuses } from "../services/appointmentStatus";
+import MedicalQueue from "./MedicalQueue";
 
-const statuses = { scheduled: "Agendada", confirmed: "Confirmada", arrived: "Paciente chegou", completed: "Concluída", cancelled: "Cancelada" };
 const areas = {
   admin: { title: "Administração", description: "Uma visão geral para acompanhar a rotina da clínica.", shortcuts: [
     { label: "Agenda de consultas", detail: "Acompanhe os atendimentos", path: "/agenda", icon: "calendar" },
@@ -50,7 +52,7 @@ function formatDay(date) {
 export default function Dashboard({ user }) {
   const navigate = useNavigate();
   const area = areas[user.role];
-  const shortcuts = [{ label: "Assistente de IA", detail: "Tire dúvidas do seu setor", path: "/assistente", icon: "assistant" }, ...area.shortcuts];
+  const shortcuts = [{ label: "Solicitações e aprovações", detail: "Acompanhe alterações sensíveis", path: "/aprovacoes", icon: "check" }, { label: "Assistente de IA", detail: "Tire dúvidas do seu setor", path: "/assistente", icon: "assistant" }, ...area.shortcuts];
   const hasAgenda = user.role !== "financeiro";
   const [date, setDate] = useState(todayInBrasilia);
   const [appointments, setAppointments] = useState([]);
@@ -65,12 +67,17 @@ export default function Dashboard({ user }) {
   }, []);
   useEffect(() => {
     if (!hasAgenda) return;
-    let active = true;
-    api.get("/appointments", { params: { date } }).then(({ data }) => {
-      if (active) { setAppointments(data); setError(false); setLoadedDate(date); }
-    }).catch(() => { if (active) { setError(true); setLoadedDate(date); } })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    let active = true, sequence = 0;
+    const load = () => {
+      const id = ++sequence;
+      api.get("/appointments", { params: { date } }).then(({ data }) => {
+        if (active && id === sequence) { setAppointments(data); setError(false); setLoadedDate(date); }
+      }).catch(() => { if (active && id === sequence) { setError(true); setLoadedDate(date); } })
+        .finally(() => { if (active && id === sequence) setLoading(false); });
+    };
+    load();
+    const timer = setInterval(load, 5000);
+    return () => { active = false; clearInterval(timer); };
   }, [date, hasAgenda, revision]);
 
   async function logout() {
@@ -90,11 +97,12 @@ export default function Dashboard({ user }) {
   return <div className="dashboard-shell"><header className="app-header dashboard-header"><span className="brand dashboard-brand"><span className="brand-symbol">✚</span><span>MedCore<small>GESTÃO DE SAÚDE</small></span></span><div className="dashboard-header-right"><span className="dashboard-profile"><span className="dashboard-profile-avatar">{user.name.charAt(0).toUpperCase()}</span><span><strong>{user.name}</strong><small>{area.title}</small></span></span><button className="secondary dashboard-logout" onClick={logout}>Sair</button></div></header>
     <main className="dashboard-main"><div className="dashboard-topline"><span className="dashboard-location"><span>⌂</span> Início <span>/</span> Visão geral</span><span className="dashboard-date">◷ &nbsp;{formatDay(date)} <span>· Brasília</span></span></div>
       <section className="dashboard-welcome"><div className="welcome-content"><span className="welcome-overline"><span>✦</span> {area.title.toUpperCase()}</span><h1>Olá, {user.name.split(" ")[0]}<span>.</span></h1><p>{area.description}</p>{hasAgenda && <Link className="welcome-link" to="/agenda">Acessar agenda <span>↗</span></Link>}</div><div className="welcome-decoration" aria-hidden="true"><div className="decoration-ring ring-one" /><div className="decoration-ring ring-two" /><div className="decoration-cross">✚</div><div className="decoration-star">✦</div></div></section>
+      {user.role === "medico" && <MedicalQueue />}
       {hasAgenda ? <><div className="dashboard-heading"><div><span className="section-kicker">ACOMPANHAMENTO</span><h2>Visão do dia</h2><p>{user.role === "medico" ? "Resumo dos seus atendimentos de hoje." : "Resumo das consultas da clínica hoje."}</p></div><span className="dashboard-live"><span /> Dados da agenda</span></div>
         <div className="dashboard-metrics">{metrics.map(metric => <article className="metric-card" key={metric.label}><div className="metric-top"><span>{metric.label}</span><div className={`metric-icon tone-${metric.tone}`}><Icon name={metric.icon} /></div></div><strong>{pending || error ? "—" : metric.value}</strong><small>{metric.detail}</small></article>)}</div>
         <div className="dashboard-panels"><section className="dashboard-panel dashboard-schedule"><div className="panel-heading"><div><span className="section-kicker">SUA PROGRAMAÇÃO</span><h2>Consultas de hoje</h2><p>Horários de Brasília · {formatDay(date)}</p></div><Link to="/agenda">Ver agenda <span>→</span></Link></div>
-          {pending ? <p className="dashboard-empty" role="status">Carregando consultas...</p> : error ? <div className="dashboard-empty" role="alert"><p>Não foi possível carregar a agenda.</p><button className="secondary" onClick={() => { setLoading(true); setRevision(value => value + 1); }}>Tentar novamente</button></div> : appointments.length === 0 ? <div className="dashboard-empty"><div className="empty-icon"><Icon name="calendar" /></div><strong>Nenhuma consulta para hoje</strong><p>Quando houver atendimentos, eles aparecerão aqui.</p></div> : <div className="schedule-items">{appointments.slice(0, 5).map(item => <div className="schedule-row" key={item.id}><span className="schedule-time">{item.starts_at.slice(11, 16)}</span><span className="schedule-avatar">{item.patient?.name?.charAt(0).toUpperCase() || "•"}</span><span className="schedule-person"><strong>{item.patient?.name || "Paciente"}</strong><small>{user.role === "medico" ? "Seu atendimento" : item.doctor?.name || "Médico"}</small></span><span className={`appointment-status status-${item.status}`}>{statuses[item.status]}</span></div>)}{appointments.length > 5 && <p className="schedule-more">Mais {appointments.length - 5} consulta(s) na agenda.</p>}</div>}
+          {pending ? <p className="dashboard-empty" role="status">Carregando consultas...</p> : error ? <div className="dashboard-empty" role="alert"><p>Não foi possível carregar a agenda.</p><button className="secondary" onClick={() => { setLoading(true); setRevision(value => value + 1); }}>Tentar novamente</button></div> : appointments.length === 0 ? <div className="dashboard-empty"><div className="empty-icon"><Icon name="calendar" /></div><strong>Nenhuma consulta para hoje</strong><p>Quando houver atendimentos, eles aparecerão aqui.</p></div> : <div className="schedule-items">{appointments.slice(0, 5).map(item => <div className="schedule-row" key={item.id}><span className="schedule-time">{item.starts_at.slice(11, 16)}</span><span className="schedule-avatar">{item.patient?.name?.charAt(0).toUpperCase() || "•"}</span><span className="schedule-person"><strong>{item.patient?.name || "Paciente"}</strong><small>{user.role === "medico" ? "Seu atendimento" : item.doctor?.name || "Médico"}</small></span><span className={`appointment-status status-${item.status}`}>{item.queue_ticket?.status === "called" ? "Chamado" : statuses[item.status]}</span></div>)}{appointments.length > 5 && <p className="schedule-more">Mais {appointments.length - 5} consulta(s) na agenda.</p>}</div>}
         </section><section className="dashboard-panel dashboard-shortcuts"><div className="panel-heading"><div><span className="section-kicker">SEU ESPAÇO</span><h2>Acesso rápido</h2><p>O que você precisa está aqui.</p></div></div><div className="shortcut-list">{shortcuts.map(item => item.path ? <Link className="shortcut-row" key={item.label} to={item.path}><span className="shortcut-icon"><Icon name={item.icon} /></span><span><strong>{item.label}</strong><small>{item.detail}</small></span><span className="shortcut-arrow">↗</span></Link> : <div className="shortcut-row shortcut-disabled" key={item.label}><span className="shortcut-icon"><Icon name={item.icon} /></span><span><strong>{item.label}</strong><small>{item.detail}</small></span><span className="coming-soon">Em breve</span></div>)}</div></section></div>
-      </> : <><div className="dashboard-heading"><div><span className="section-kicker">SEU ESPAÇO</span><h2>Área financeira</h2><p>As funcionalidades financeiras estão em desenvolvimento.</p></div></div><section className="dashboard-panel dashboard-shortcuts"><div className="shortcut-list">{shortcuts.map(item => item.path ? <Link className="shortcut-row" key={item.label} to={item.path}><span className="shortcut-icon"><Icon name={item.icon} /></span><span><strong>{item.label}</strong><small>{item.detail}</small></span><span className="shortcut-arrow">↗</span></Link> : <div className="shortcut-row shortcut-disabled" key={item.label}><span className="shortcut-icon"><Icon name={item.icon} /></span><span><strong>{item.label}</strong><small>{item.detail}</small></span><span className="coming-soon">Em breve</span></div>)}</div></section></>}
+      </> : <FinanceOverview />}
     </main><footer className="app-footer">MedCore <span>·</span> Cuidado que conecta.</footer></div>;
 }

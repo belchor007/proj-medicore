@@ -3,11 +3,11 @@ import { Link } from "react-router-dom";
 import api from "../services/api";
 import { todayInBrasilia } from "../services/agendaTime";
 import { calendarDays, dateLabel, monthLabel, shiftMonth } from "../services/calendar";
+import { statusLabels } from "../services/appointmentStatus";
 
-const statusLabels = { scheduled: "Agendada", confirmed: "Confirmada", arrived: "Paciente chegou", completed: "Concluída", cancelled: "Cancelada" };
 const paths = { admin: "/admin", medico: "/medico", recepcao: "/recepcao" };
 const weekdays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-const emptyForm = day => ({ patient_id: "", doctor_id: "", start_date: day, start_time: "", end_date: day, end_time: "", status: "scheduled" });
+const emptyForm = day => ({ patient_id: "", doctor_id: "", procedure_name: "", start_date: day, start_time: "", end_date: day, end_time: "", status: "scheduled" });
 
 export default function Appointments({ currentUser }) {
   const canEdit = currentUser.role !== "medico";
@@ -39,19 +39,29 @@ export default function Appointments({ currentUser }) {
   }, [canEdit]);
 
   useEffect(() => {
-    let active = true;
-    api.get("/appointments/calendar", { params: { month } }).then(({ data }) => {
-      if (active) setMonthResult({ month, revision, items: data, error: false });
-    }).catch(() => { if (active) setMonthResult({ month, revision, items: [], error: true }); });
-    return () => { active = false; };
+    let active = true, sequence = 0;
+    const load = () => {
+      const id = ++sequence;
+      api.get("/appointments/calendar", { params: { month } }).then(({ data }) => {
+        if (active && id === sequence) setMonthResult({ month, revision, items: data, error: false });
+      }).catch(() => { if (active && id === sequence) setMonthResult({ month, revision, items: [], error: true }); });
+    };
+    load();
+    const timer = setInterval(load, 10000);
+    return () => { active = false; clearInterval(timer); };
   }, [month, revision]);
 
   useEffect(() => {
-    let active = true;
-    api.get("/appointments", { params: { date } }).then(({ data }) => {
-      if (active) setDayResult({ date, revision, items: data, error: false });
-    }).catch(() => { if (active) setDayResult({ date, revision, items: [], error: true }); });
-    return () => { active = false; };
+    let active = true, sequence = 0;
+    const load = () => {
+      const id = ++sequence;
+      api.get("/appointments", { params: { date } }).then(({ data }) => {
+        if (active && id === sequence) setDayResult({ date, revision, items: data, error: false });
+      }).catch(() => { if (active && id === sequence) setDayResult({ date, revision, items: [], error: true }); });
+    };
+    load();
+    const timer = setInterval(load, 5000);
+    return () => { active = false; clearInterval(timer); };
   }, [date, revision]);
 
   const monthLoading = !monthResult || monthResult.month !== month || monthResult.revision !== revision;
@@ -74,7 +84,7 @@ export default function Appointments({ currentUser }) {
   }
   function edit(appointment) {
     setEditing(appointment);
-    setForm({ patient_id: String(appointment.patient_id), doctor_id: String(appointment.doctor_id), start_date: appointment.starts_at.slice(0, 10), start_time: appointment.starts_at.slice(11, 16), end_date: appointment.ends_at.slice(0, 10), end_time: appointment.ends_at.slice(11, 16), status: appointment.status });
+    setForm({ patient_id: String(appointment.patient_id), doctor_id: String(appointment.doctor_id), procedure_name: appointment.procedure_name || "", start_date: appointment.starts_at.slice(0, 10), start_time: appointment.starts_at.slice(11, 16), end_date: appointment.ends_at.slice(0, 10), end_time: appointment.ends_at.slice(11, 16), status: appointment.status });
     setEditorOpen(true); setError(""); setMessage("");
     setTimeout(() => document.getElementById("appointment-editor")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   }
@@ -83,12 +93,11 @@ export default function Appointments({ currentUser }) {
     event.preventDefault();
     if (saving) return;
     setSaving(true); setError(""); setMessage("");
-    const payload = { patient_id: form.patient_id, doctor_id: form.doctor_id, starts_at: `${form.start_date}T${form.start_time}`, ends_at: `${form.end_date}T${form.end_time}`, status: form.status };
+    const payload = { patient_id: form.patient_id, doctor_id: form.doctor_id, procedure_name: form.procedure_name.trim() || null, starts_at: `${form.start_date}T${form.start_time}`, ends_at: `${form.end_date}T${form.end_time}`, status: form.status };
     try {
-      if (editing) await api.put(`/appointments/${editing.id}`, { ...payload, expected: { patient_id: editing.patient_id, doctor_id: editing.doctor_id, starts_at: editing.starts_at.slice(0, 16).replace(" ", "T"), ends_at: editing.ends_at.slice(0, 16).replace(" ", "T"), status: editing.status } });
-      else await api.post("/appointments", payload);
+      const response = editing ? await api.put(`/appointments/${editing.id}`, { ...payload, expected: { patient_id: editing.patient_id, doctor_id: editing.doctor_id, starts_at: editing.starts_at.slice(0, 16).replace(" ", "T"), ends_at: editing.ends_at.slice(0, 16).replace(" ", "T"), status: editing.status } }) : await api.post("/appointments", payload);
       const savedDate = form.start_date;
-      setMessage(editing ? "Consulta atualizada com sucesso." : "Consulta agendada com sucesso.");
+      setMessage(response.status === 202 ? response.data.message : editing ? "Consulta atualizada com sucesso." : "Consulta agendada com sucesso.");
       setEditorOpen(false); setEditing(null); setForm(emptyForm(savedDate));
       setDate(savedDate); setMonth(savedDate.slice(0, 7)); setRevision(value => value + 1);
     } catch (err) {
@@ -97,12 +106,12 @@ export default function Appointments({ currentUser }) {
     } finally { setSaving(false); }
   }
   async function cancel(appointment) {
-    if (!window.confirm(`Cancelar a consulta de ${appointment.patient?.name || "este paciente"}? Ela permanecerá no histórico.`)) return;
+    if (!window.confirm(`Solicitar o cancelamento da consulta de ${appointment.patient?.name || "este paciente"}? A consulta só será cancelada após aprovação do responsável do seu setor.`)) return;
     setCancelling(appointment.id); setError(""); setActionError(""); setMessage("");
     try {
-      await api.patch(`/appointments/${appointment.id}/cancel`);
+      const response = await api.patch(`/appointments/${appointment.id}/cancel`);
       if (editing?.id === appointment.id) closeEditor();
-      setMessage("Consulta cancelada. Ela permanece no histórico."); setRevision(value => value + 1);
+      setMessage(response.status === 202 ? "Cancelamento enviado para aprovação. A consulta ainda não foi cancelada." : "Consulta já cancelada. Ela permanece no histórico."); setRevision(value => value + 1);
     } catch (err) {
       setActionError(err.response?.status === 409 ? err.response.data.message || "Não foi possível cancelar esta consulta." : "Não foi possível cancelar a consulta. Tente novamente.");
       setRevision(value => value + 1);
@@ -110,6 +119,7 @@ export default function Appointments({ currentUser }) {
   }
   const missingDoctor = editing && !doctors.some(doctor => doctor.id === editing.doctor_id);
   const busy = saving || cancelling !== null;
+  const availableStatuses = !editing ? ["scheduled", "confirmed"] : editing.status === "completed" ? ["completed"] : editing.status === "not_attended" ? ["not_attended"] : editing.status === "arrived" ? ["arrived", "cancelled"] : editing.status === "no_show" ? ["no_show", "cancelled"] : editing.status === "rescheduled" ? ["rescheduled", "confirmed", "cancelled"] : ["scheduled", "confirmed", "cancelled"];
   return <div className="app-shell patient-shell"><header className="app-header"><Link className="brand" to={paths[currentUser.role]}><span className="brand-symbol">✚</span><span>MedCore<small>GESTÃO DE SAÚDE</small></span></Link><div className="header-actions"><span className="header-user">{currentUser.name}</span><Link className="back-link" to={paths[currentUser.role]}>← <span>Voltar ao painel</span></Link></div></header>
     <main className="content patient-content calendar-page"><div className="breadcrumb"><Link to={paths[currentUser.role]}>Início</Link><span>/</span><strong>Agenda</strong></div>
       <div className="page-heading calendar-page-heading"><div><span className="eyebrow">AGENDA DE CONSULTAS</span><h1>Tempo para cuidar<span className="heading-dot">.</span></h1><p>{canEdit ? "Visualize o mês e organize os atendimentos." : "Acompanhe seus atendimentos por dia."}</p></div><div className="heading-badge"><span>✦</span> Horários de Brasília</div></div>
@@ -123,13 +133,14 @@ export default function Appointments({ currentUser }) {
       </section>
       <section className="calendar-panel calendar-day-panel"><div className="calendar-heading day-heading"><div><span className="section-kicker">PROGRAMAÇÃO DO DIA</span><h2>Consultas</h2><p className="selected-date">{dateLabel(date)}</p></div>{canEdit && <button type="button" className="calendar-add" onClick={create} disabled={busy}>＋ <span>Agendar consulta</span></button>}</div>
         <div className="day-toolbar"><span>{dayLoading || dayResult?.error ? "Consultas do dia" : `${appointments.length} ${appointments.length === 1 ? "consulta" : "consultas"}`}</span><button type="button" className="text-button" onClick={() => setRevision(value => value + 1)} disabled={busy}>↻ Atualizar</button></div>
-        {dayLoading ? <p className="calendar-day-empty" role="status">Carregando consultas...</p> : dayResult.error ? <div className="calendar-day-empty" role="alert"><p>Não foi possível carregar as consultas deste dia.</p><button type="button" className="secondary" onClick={() => setRevision(value => value + 1)}>Tentar novamente</button></div> : appointments.length === 0 ? <div className="calendar-day-empty"><div className="calendar-empty-icon">◷</div><strong>Nenhuma consulta neste dia</strong><p>{canEdit ? "Selecione um dia e agende um paciente." : "Seus atendimentos aparecerão aqui."}</p></div> : <div className="calendar-appointments">{appointments.map(appointment => <article className="calendar-appointment" key={appointment.id}><div className="appointment-line"><div className="appointment-time"><strong>{appointment.starts_at.slice(11, 16)}</strong><small>até {appointment.ends_at.slice(11, 16)}{appointment.ends_at.slice(0, 10) !== appointment.starts_at.slice(0, 10) && ` (${appointment.ends_at.slice(8, 10)}/${appointment.ends_at.slice(5, 7)})`}</small></div><div className="appointment-person"><strong>{appointment.patient?.name || "Paciente"}</strong><small>{canEdit ? appointment.doctor?.name || "Médico" : "Seu atendimento"}</small></div><span className={`appointment-status status-${appointment.status}`}>{statusLabels[appointment.status]}</span></div><div className="appointment-actions">{canEdit ? <><button type="button" className="text-button" disabled={busy} onClick={() => edit(appointment)}>{appointment.status === "cancelled" ? "Editar" : "Remarcar / editar"}</button>{!["cancelled", "completed"].includes(appointment.status) && <button type="button" className="text-button cancel-appointment" disabled={busy} onClick={() => cancel(appointment)}>{cancelling === appointment.id ? "Cancelando..." : "Cancelar consulta"}</button>}</> : <Link className="visit-link" to={`/atendimento/${appointment.id}`}>Abrir atendimento →</Link>}</div></article>)}</div>}
+        {dayLoading ? <p className="calendar-day-empty" role="status">Carregando consultas...</p> : dayResult.error ? <div className="calendar-day-empty" role="alert"><p>Não foi possível carregar as consultas deste dia.</p><button type="button" className="secondary" onClick={() => setRevision(value => value + 1)}>Tentar novamente</button></div> : appointments.length === 0 ? <div className="calendar-day-empty"><div className="calendar-empty-icon">◷</div><strong>Nenhuma consulta neste dia</strong><p>{canEdit ? "Selecione um dia e agende um paciente." : "Seus atendimentos aparecerão aqui."}</p></div> : <div className="calendar-appointments">{appointments.map(appointment => <article className="calendar-appointment" key={appointment.id}><div className="appointment-line"><div className="appointment-time"><strong>{appointment.starts_at.slice(11, 16)}</strong><small>até {appointment.ends_at.slice(11, 16)}{appointment.ends_at.slice(0, 10) !== appointment.starts_at.slice(0, 10) && ` (${appointment.ends_at.slice(8, 10)}/${appointment.ends_at.slice(5, 7)})`}</small></div><div className="appointment-person"><strong>{appointment.patient?.name || "Paciente"}</strong><small>{canEdit ? appointment.doctor?.name || "Médico" : "Seu atendimento"}{appointment.queue_ticket?.code ? ` · ${appointment.queue_ticket.code}` : ""}</small></div><span className={`appointment-status status-${appointment.status}`}>{appointment.queue_ticket?.status === "called" ? "Chamado" : statusLabels[appointment.status]}</span></div><div className="appointment-actions">{canEdit ? <><button type="button" className="text-button" disabled={busy} onClick={() => edit(appointment)}>{appointment.status === "cancelled" ? "Editar" : "Remarcar / editar"}</button>{!["cancelled", "completed"].includes(appointment.status) && <button type="button" className="text-button cancel-appointment" disabled={busy} onClick={() => cancel(appointment)}>{cancelling === appointment.id ? "Cancelando..." : "Cancelar consulta"}</button>}</> : <Link className="visit-link" to={`/atendimento/${appointment.id}`}>Abrir atendimento →</Link>}</div></article>)}</div>}
       </section></div>
       {canEdit && editorOpen && <section id="appointment-editor" className="user-form patient-form calendar-editor"><div className="section-heading"><div className="section-icon">◷</div><div><span className="section-kicker">{editing ? "REMARCAÇÃO E EDIÇÃO" : "NOVO AGENDAMENTO"}</span><h2>{editing ? "Editar consulta" : "Agendar paciente"}</h2><p>Selecione o paciente, o médico e os horários da consulta.</p></div></div>
         <form onSubmit={save}><div className="form-grid patient-grid">
           <label>Paciente<select required value={form.patient_id} onChange={e => setForm({ ...form, patient_id: e.target.value })}><option value="">Selecione um paciente</option>{patients.map(patient => <option key={patient.id} value={patient.id}>{patient.name} · {patient.cpf}</option>)}</select></label>
           <label>Médico<select required value={form.doctor_id} onChange={e => setForm({ ...form, doctor_id: e.target.value })}><option value="">Selecione um médico</option>{missingDoctor && <option value={editing.doctor_id}>{editing.doctor?.name} (inativo)</option>}{doctors.map(doctor => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}</select></label>
-          <label>Situação<select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label>Exame ou atendimento<input maxLength={150} value={form.procedure_name} onChange={e => setForm({ ...form, procedure_name: e.target.value })} placeholder="Ex.: consulta ou nome do exame" /></label>
+          <label>Situação<select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>{availableStatuses.map(value => <option key={value} value={value}>{statusLabels[value]}</option>)}</select></label>
           <label>Data de início<input required type="date" value={form.start_date} onChange={e => { const value = e.target.value; setForm(current => ({ ...current, start_date: value, end_date: current.start_date === current.end_date ? value : current.end_date })); }} /></label>
           <label>Horário de início<input required type="time" value={form.start_time} onChange={e => setForm({ ...form, start_time: e.target.value })} /></label>
           <label>Data de término<input required type="date" value={form.end_date} onChange={e => setForm({ ...form, end_date: e.target.value })} /></label>

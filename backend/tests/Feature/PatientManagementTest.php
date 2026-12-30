@@ -27,7 +27,7 @@ class PatientManagementTest extends TestCase
         $this->getJson('/api/patients?search=Ana')->assertOk()->assertJsonCount(1);
         $this->getJson('/api/patients?search=529.982')->assertOk()->assertJsonCount(1);
         $this->getJson('/api/patients?search=Outro')->assertOk()->assertJsonCount(0);
-        $this->patchJson('/api/patients/'.$id, ['phone' => '123456789'])->assertOk()->assertJsonPath('name', 'Ana Exemplo');
+        $this->patchJson('/api/patients/'.$id, ['address_complement' => 'Sala 2'])->assertOk()->assertJsonPath('name', 'Ana Exemplo');
         $this->assertDatabaseHas('patient_audit_logs', ['patient_id' => $id, 'user_id' => $user->id, 'action' => 'created']);
         $this->assertDatabaseHas('patient_audit_logs', ['patient_id' => $id, 'user_id' => $user->id, 'action' => 'updated']);
     }
@@ -55,16 +55,22 @@ class PatientManagementTest extends TestCase
     {
         $patient = Patient::create(['name' => 'Paciente', 'cpf' => '52998224725']);
         $admin = $this->user('admin');
-        $this->actingAs($admin, 'sanctum')->deleteJson('/api/patients/'.$patient->id)->assertOk();
-        $this->assertDatabaseHas('patient_audit_logs', ['patient_id' => $patient->id, 'user_id' => $admin->id, 'action' => 'deleted']);
+        $id = $this->actingAs($admin, 'sanctum')->deleteJson('/api/patients/'.$patient->id)->assertAccepted()->json('approval_id');
+        $manager = $this->user('admin');
+        $manager->forceFill(['is_sector_manager' => true])->save();
+        $this->actingAs($manager, 'sanctum')->postJson('/api/approvals/'.$id.'/approve')->assertOk();
+        $this->assertDatabaseHas('patient_audit_logs', ['patient_id' => $patient->id, 'user_id' => $manager->id, 'action' => 'deleted']);
     }
 
     public function test_address_details_and_selected_operator_are_saved_without_losing_existing_address(): void
     {
         $patient = Patient::create(['name' => 'Paciente', 'cpf' => '52998224725', 'address' => 'Rua antiga', 'health_insurance' => 'Convênio anterior']);
         $this->actingAs($this->user('recepcao'), 'sanctum');
-        $this->patchJson('/api/patients/'.$patient->id, ['postal_code' => '01234-567', 'address_number' => '123A', 'address_complement' => 'Sala 4', 'health_insurance' => 'Operadora exemplo', 'health_insurance_ans_id' => '123456'])
-            ->assertOk()->assertJsonPath('postal_code', '01234567')->assertJsonPath('address', 'Rua antiga')->assertJsonPath('address_number', '123A')->assertJsonPath('address_complement', 'Sala 4')->assertJsonPath('health_insurance_ans_id', '123456');
+        $id = $this->patchJson('/api/patients/'.$patient->id, ['postal_code' => '01234-567', 'address_number' => '123A', 'address_complement' => 'Sala 4', 'health_insurance' => 'Operadora exemplo', 'health_insurance_ans_id' => '123456'])->assertAccepted()->json('approval_id');
+        $manager = $this->user('recepcao');
+        $manager->forceFill(['is_sector_manager' => true])->save();
+        $this->actingAs($manager, 'sanctum')->postJson('/api/approvals/'.$id.'/approve')->assertOk();
+        $this->getJson('/api/patients/'.$patient->id)->assertOk()->assertJsonPath('postal_code', '01234567')->assertJsonPath('address', 'Rua antiga')->assertJsonPath('address_number', '123A')->assertJsonPath('address_complement', 'Sala 4')->assertJsonPath('health_insurance_ans_id', '123456');
         $this->patchJson('/api/patients/'.$patient->id, ['postal_code' => '123', 'health_insurance_ans_id' => 'abc'])->assertUnprocessable()->assertJsonValidationErrors(['postal_code', 'health_insurance_ans_id']);
         $this->assertDatabaseHas('patients', ['id' => $patient->id, 'address' => 'Rua antiga', 'postal_code' => '01234567']);
     }

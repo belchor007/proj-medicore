@@ -7,6 +7,8 @@ use App\Models\Patient;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Models\ApprovalRequest;
+use App\Services\ApprovalService;
 
 class PatientController extends Controller
 {
@@ -47,23 +49,30 @@ class PatientController extends Controller
     public function update(Request $request, Patient $patient)
     {
         $data = $this->validatePatient($request, $patient);
-        DB::transaction(function () use ($data, $patient, $request) {
+        $result = DB::transaction(function () use ($data, $patient, $request) {
+            $patient = Patient::whereKey($patient->id)->lockForUpdate()->firstOrFail();
+            $before = $patient->only(array_keys($data));
+            foreach (['name', 'cpf', 'birth_date', 'phone', 'email', 'health_insurance', 'health_insurance_ans_id', 'health_insurance_number'] as $field) {
+                if (array_key_exists($field, $data) && ($before[$field] ?? null) !== ($data[$field] ?? null)) {
+                    return ApprovalService::request($request->user(), 'patient_identity', $patient->id, ['before' => $before, 'after' => $data]);
+                }
+            }
             $patient->update($data);
             $this->audit($request, $patient, 'updated');
-        });
-        return response()->json($patient);
+            return $patient;
+        }, 3);
+        if ($result instanceof ApprovalRequest) return response()->json(['message' => 'Alteração enviada para aprovação; nenhum campo foi alterado ainda.', 'approval_id' => $result->id], 202);
+        return response()->json($result);
     }
 
     public function destroy(Request $request, Patient $patient)
     {
-        if (DB::table('appointments')->where('patient_id', $patient->id)->exists()) {
-            return response()->json(['message' => 'Não é possível remover um paciente com consultas vinculadas.'], 409);
-        }
-        DB::transaction(function () use ($patient, $request) {
-            $this->audit($request, $patient, 'deleted');
-            $patient->delete();
-        });
-        return response()->json(['message' => 'Paciente removido com sucesso']);
+        $approval = DB::transaction(function () use ($patient, $request) {
+            $patient = Patient::whereKey($patient->id)->lockForUpdate()->firstOrFail();
+            if (DB::table('appointments')->where('patient_id', $patient->id)->exists()) abort(409, 'Não é possível remover um paciente com consultas vinculadas.');
+            return ApprovalService::request($request->user(), 'patient_delete', $patient->id, ['before' => $patient->getAttributes()]);
+        }, 3);
+        return response()->json(['message' => 'Exclusão enviada para aprovação; o cadastro ainda não foi removido.', 'approval_id' => $approval->id], 202);
     }
 
     private function validatePatient(Request $request, ?Patient $patient = null): array

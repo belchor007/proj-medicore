@@ -26,12 +26,21 @@ class ClinicalNotesTest extends TestCase
         return Appointment::create(['patient_id' => $patient->id, 'doctor_id' => $doctor->id, 'starts_at' => '2027-01-12 09:00:00', 'ends_at' => '2027-01-12 10:00:00', 'status' => $status]);
     }
 
+    private function callPatient(Appointment $appointment, User $doctor): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2027-01-12 12:00:00', 'UTC'));
+        $this->actingAs($this->role('recepcao'), 'sanctum')->postJson('/api/appointments/'.$appointment->id.'/check-in', ['category' => 'normal'])->assertOk();
+        $this->actingAs($doctor, 'sanctum')->postJson('/api/queue/doctor/call-next')->assertOk();
+    }
+
     public function test_own_doctor_can_append_read_complete_and_add_a_correction(): void
     {
         $doctor = $this->role('medico');
         $appointment = $this->appointment($doctor);
         $this->actingAs($doctor, 'sanctum');
         $this->postJson('/api/appointments/'.$appointment->id.'/complete')->assertStatus(409);
+        $this->postJson('/api/appointments/'.$appointment->id.'/clinical-notes', ['content' => 'Teste'])->assertStatus(409);
+        $this->callPatient($appointment, $doctor);
         $this->postJson('/api/appointments/'.$appointment->id.'/clinical-notes', ['content' => 'Anotação clínica fictícia'])->assertCreated()->assertJsonPath('content', 'Anotação clínica fictícia')->assertHeader('Cache-Control', 'no-store, private');
         $raw = DB::table('clinical_notes')->where('appointment_id', $appointment->id)->value('content');
         $this->assertNotSame('Anotação clínica fictícia', $raw);
@@ -77,6 +86,7 @@ class ClinicalNotesTest extends TestCase
     {
         $doctor = $this->role('medico');
         $appointment = $this->appointment($doctor);
+        $this->callPatient($appointment, $doctor);
         $this->actingAs($doctor, 'sanctum')->postJson('/api/appointments/'.$appointment->id.'/clinical-notes', ['content' => 'Teste'])->assertCreated();
         $this->postJson('/api/appointments/'.$appointment->id.'/complete')->assertOk();
         $this->actingAs($this->role('admin'), 'sanctum');

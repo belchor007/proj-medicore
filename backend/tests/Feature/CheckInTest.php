@@ -31,8 +31,11 @@ class CheckInTest extends TestCase
         $appointment = $this->appointment('confirmed');
         $reception = $this->userWithRole('recepcao');
         $this->actingAs($reception, 'sanctum');
-        $this->postJson('/api/appointments/'.$appointment->id.'/check-in')->assertOk()->assertJsonPath('status', 'arrived');
-        $this->postJson('/api/appointments/'.$appointment->id.'/check-in')->assertOk()->assertJsonPath('status', 'arrived');
+        $this->postJson('/api/appointments/'.$appointment->id.'/check-in')->assertUnprocessable()->assertJsonValidationErrors('category');
+        $this->postJson('/api/appointments/'.$appointment->id.'/check-in', ['category' => 'normal'])->assertOk()->assertJsonPath('status', 'arrived')->assertJsonPath('queue_ticket.code', 'A-0001');
+        $this->postJson('/api/appointments/'.$appointment->id.'/check-in', ['category' => 'normal'])->assertOk()->assertJsonPath('status', 'arrived')->assertJsonPath('queue_ticket.code', 'A-0001');
+        $this->postJson('/api/appointments/'.$appointment->id.'/check-in', ['category' => 'emergency'])->assertStatus(409);
+        $this->assertDatabaseCount('queue_tickets', 1);
         $this->assertDatabaseHas('appointments', ['id' => $appointment->id, 'doctor_id' => $appointment->doctor_id, 'patient_id' => $appointment->patient_id, 'starts_at' => '2027-01-12 09:00:00', 'status' => 'arrived']);
         $this->assertDatabaseHas('appointment_audit_logs', ['appointment_id' => $appointment->id, 'user_id' => $reception->id, 'action' => 'checked_in']);
         $this->assertDatabaseCount('appointment_audit_logs', 1);
@@ -43,7 +46,7 @@ class CheckInTest extends TestCase
         $this->travelTo(\Carbon\Carbon::parse('2027-01-12 12:00:00', 'UTC'));
         $this->actingAs($this->userWithRole('admin'), 'sanctum');
         foreach ([$this->appointment('cancelled'), $this->appointment('completed'), $this->appointment('scheduled', '2027-01-13 09:00:00')] as $appointment) {
-            $this->postJson('/api/appointments/'.$appointment->id.'/check-in')->assertStatus(409);
+            $this->postJson('/api/appointments/'.$appointment->id.'/check-in', ['category' => 'normal'])->assertStatus(409);
             $this->assertSame($appointment->status, $appointment->fresh()->status);
         }
         $this->assertDatabaseCount('appointment_audit_logs', 0);
@@ -57,6 +60,6 @@ class CheckInTest extends TestCase
         foreach (['medico', 'financeiro'] as $role) {
             $this->actingAs($this->userWithRole($role), 'sanctum')->postJson('/api/appointments/'.$appointment->id.'/check-in')->assertForbidden();
         }
-        $this->actingAs($this->userWithRole('admin'), 'sanctum')->postJson('/api/appointments/'.$appointment->id.'/check-in')->assertOk();
+        $this->actingAs($this->userWithRole('admin'), 'sanctum')->postJson('/api/appointments/'.$appointment->id.'/check-in', ['category' => 'normal'])->assertOk();
     }
 }
