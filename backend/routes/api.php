@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\MedicalRecordController;
 use App\Http\Controllers\Api\BillingController;
 use App\Http\Controllers\Api\ApprovalController;
 use App\Http\Controllers\Api\QueueController;
+use App\Http\Controllers\Api\ClinicSettingsController;
 use App\Http\Middleware\EnsureUserIsActive;
 
 
@@ -24,6 +25,9 @@ Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10
 Route::middleware(['auth:sanctum', EnsureUserIsActive::class])->group(function () {
 
     Route::get('/me', [AuthController::class, 'me']);
+    Route::get('/clinic/public-profile', [ClinicSettingsController::class, 'publicProfile']);
+    Route::get('/clinic/settings', [ClinicSettingsController::class, 'show'])->middleware('can:manage-clinic');
+    Route::put('/clinic/settings', [ClinicSettingsController::class, 'update'])->middleware('can:manage-clinic');
 
     Route::post('/logout', [AuthController::class, 'logout']);
 

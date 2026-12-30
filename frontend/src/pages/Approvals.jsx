@@ -5,12 +5,14 @@ import { formatMoney } from "../services/money";
 import { paymentMethodLabel } from "../services/paymentMethods";
 
 const paths = { admin: "/admin", medico: "/medico", recepcao: "/recepcao", financeiro: "/financeiro" };
-const labels = { patient_identity: "Alteração de cadastro do paciente", patient_delete: "Exclusão de paciente", user_security: "Alteração de acesso de usuário", appointment_cancel: "Cancelamento de consulta", appointment_assignment: "Troca de paciente ou médico", charge_amount: "Alteração de valor pendente", payment_method: "Correção da forma de pagamento" };
+const labels = { clinic_settings: "Configurações da clínica", patient_identity: "Alteração de cadastro do paciente", patient_delete: "Exclusão de paciente", user_security: "Alteração de acesso de usuário", appointment_cancel: "Cancelamento de consulta", appointment_assignment: "Troca de paciente ou médico", charge_amount: "Alteração de valor pendente", payment_method: "Correção da forma de pagamento" };
 const fieldLabels = { name: "Nome", cpf: "CPF", birth_date: "Nascimento", phone: "Telefone", email: "E-mail", address: "Endereço", postal_code: "CEP", address_number: "Número", address_complement: "Complemento", gender: "Gênero", health_insurance: "Convênio", health_insurance_ans_id: "Registro ANS", health_insurance_number: "Carteirinha" };
+const clinicLabels = { name: "Nome da clínica", legal_name: "Razão social", cnpj: "CNPJ", phone: "Telefone", email: "E-mail", postal_code: "CEP", address: "Endereço", address_number: "Número", address_complement: "Complemento", district: "Bairro", city: "Cidade", state: "UF" };
 const shown = value => value === null || value === "" || value === undefined ? "Não informado" : String(value);
 
 function Details({ item }) {
   const d = item.details;
+  if (item.kind === "clinic_settings") return <><p>Alterações propostas para a clínica. O nome será exibido nos painéis e no telão.</p><ul>{Object.keys(d.after).filter(key => (d.before[key] ?? null) !== (d.after[key] ?? null)).map(key => <li key={key}>{clinicLabels[key] || key}: {shown(d.before[key])} → {shown(d.after[key])}</li>)}</ul></>;
   if (item.kind === "patient_delete") return <p>Excluir paciente #{item.subject_id} · {d.before.name}. A exclusão só ocorrerá se o cadastro continuar sem consultas vinculadas.</p>;
   if (item.kind === "user_security") return <><p>Conta #{item.subject_id} · {d.before.name}{d.password_change ? " · redefinição de senha solicitada" : ""}.</p><ul>{["name", "email", "role", "is_active", "is_sector_manager"].filter(key => key in d.after && d.before[key] !== d.after[key]).map(key => <li key={key}>{({ name: "Nome", email: "E-mail", role: "Perfil", is_active: "Ativa", is_sector_manager: "Responsável" })[key]}: {shown(d.before[key])} → {shown(d.after[key])}</li>)}</ul></>;
   if (item.kind === "patient_identity") return <><p>Paciente: {item.patient_name || `#${item.subject_id}`} · os campos enviados serão alterados juntos.</p><ul>{Object.keys(d.after).filter(key => (d.before[key] ?? null) !== (d.after[key] ?? null)).map(key => <li key={key}>{fieldLabels[key] || key}: {shown(d.before[key])} → {shown(d.after[key])}</li>)}</ul></>;

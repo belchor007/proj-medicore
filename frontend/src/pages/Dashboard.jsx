@@ -6,6 +6,7 @@ import { dashboardStats } from "../services/dashboardStats";
 import FinanceOverview from "./FinanceOverview";
 import { statusLabels as statuses } from "../services/appointmentStatus";
 import MedicalQueue from "./MedicalQueue";
+import { useClinicName } from "../services/useClinicName";
 
 const areas = {
   admin: { title: "Administração", description: "Uma visão geral para acompanhar a rotina da clínica.", shortcuts: [
@@ -13,7 +14,7 @@ const areas = {
     { label: "Pacientes", detail: "Consulte e atualize cadastros", path: "/pacientes", icon: "patients" },
     { label: "Check-in", detail: "Registre a chegada de pacientes", path: "/check-in", icon: "check" },
     { label: "Usuários e permissões", detail: "Gerencie os acessos da equipe", path: "/admin/usuarios", icon: "team" },
-    { label: "Configurações da clínica", detail: "Em breve", icon: "settings" },
+    { label: "Configurações da clínica", detail: "Identificação e contato", path: "/admin/clinica", icon: "settings" },
   ] },
   medico: { title: "Área médica", description: "Sua agenda e os cuidados do dia, em um só lugar.", shortcuts: [
     { label: "Minha agenda", detail: "Veja seus atendimentos", path: "/agenda", icon: "calendar" },
@@ -50,6 +51,7 @@ function formatDay(date) {
 }
 
 export default function Dashboard({ user }) {
+  const clinicName = useClinicName();
   const navigate = useNavigate();
   const area = areas[user.role];
   const shortcuts = [{ label: "Solicitações e aprovações", detail: "Acompanhe alterações sensíveis", path: "/aprovacoes", icon: "check" }, { label: "Assistente de IA", detail: "Tire dúvidas do seu setor", path: "/assistente", icon: "assistant" }, ...area.shortcuts];
@@ -96,7 +98,7 @@ export default function Dashboard({ user }) {
   const pending = loading || loadedDate !== date;
   return <div className="dashboard-shell"><header className="app-header dashboard-header"><span className="brand dashboard-brand"><span className="brand-symbol">✚</span><span>MedCore<small>GESTÃO DE SAÚDE</small></span></span><div className="dashboard-header-right"><span className="dashboard-profile"><span className="dashboard-profile-avatar">{user.name.charAt(0).toUpperCase()}</span><span><strong>{user.name}</strong><small>{area.title}</small></span></span><button className="secondary dashboard-logout" onClick={logout}>Sair</button></div></header>
     <main className="dashboard-main"><div className="dashboard-topline"><span className="dashboard-location"><span>⌂</span> Início <span>/</span> Visão geral</span><span className="dashboard-date">◷ &nbsp;{formatDay(date)} <span>· Brasília</span></span></div>
-      <section className="dashboard-welcome"><div className="welcome-content"><span className="welcome-overline"><span>✦</span> {area.title.toUpperCase()}</span><h1>Olá, {user.name.split(" ")[0]}<span>.</span></h1><p>{area.description}</p>{hasAgenda && <Link className="welcome-link" to="/agenda">Acessar agenda <span>↗</span></Link>}</div><div className="welcome-decoration" aria-hidden="true"><div className="decoration-ring ring-one" /><div className="decoration-ring ring-two" /><div className="decoration-cross">✚</div><div className="decoration-star">✦</div></div></section>
+      <section className="dashboard-welcome"><div className="welcome-content"><span className="welcome-overline"><span>✦</span> {area.title.toUpperCase()}</span><h1>Olá, {user.name.split(" ")[0]}<span>.</span></h1><p>{area.description}</p>{clinicName && <p className="welcome-clinic">Unidade: {clinicName}</p>}{hasAgenda && <Link className="welcome-link" to="/agenda">Acessar agenda <span>↗</span></Link>}</div><div className="welcome-decoration" aria-hidden="true"><div className="decoration-ring ring-one" /><div className="decoration-ring ring-two" /><div className="decoration-cross">✚</div><div className="decoration-star">✦</div></div></section>
       {user.role === "medico" && <MedicalQueue />}
       {hasAgenda ? <><div className="dashboard-heading"><div><span className="section-kicker">ACOMPANHAMENTO</span><h2>Visão do dia</h2><p>{user.role === "medico" ? "Resumo dos seus atendimentos de hoje." : "Resumo das consultas da clínica hoje."}</p></div><span className="dashboard-live"><span /> Dados da agenda</span></div>
         <div className="dashboard-metrics">{metrics.map(metric => <article className="metric-card" key={metric.label}><div className="metric-top"><span>{metric.label}</span><div className={`metric-icon tone-${metric.tone}`}><Icon name={metric.icon} /></div></div><strong>{pending || error ? "—" : metric.value}</strong><small>{metric.detail}</small></article>)}</div>

@@ -6,6 +6,7 @@ use App\Models\Appointment;
 use App\Models\AppointmentCharge;
 use App\Models\ApprovalRequest;
 use App\Models\ClinicalNote;
+use App\Models\ClinicSetting;
 use App\Models\Patient;
 use App\Models\QueueTicket;
 use App\Models\User;
@@ -43,6 +44,13 @@ class ApprovalService
     private static function apply(ApprovalRequest $request, User $manager): void
     {
         $details = $request->details;
+        if ($request->kind === 'clinic_settings') {
+            $settings = ClinicSetting::whereKey($request->subject_id)->lockForUpdate()->first();
+            if (! $settings || $settings->version !== $details['version'] || $settings->only(ClinicSetting::FIELDS) !== $details['before']) abort(409, 'As configurações mudaram desde a solicitação. Rejeite e solicite novamente.');
+            $settings->update([...$details['after'], 'version' => $settings->version + 1]);
+            DB::table('clinic_settings_audit_logs')->insert(['user_id' => $manager->id, 'approval_request_id' => $request->id, 'version' => $settings->version, 'created_at' => now()]);
+            return;
+        }
         if ($request->kind === 'user_security') {
             abort_if((int) $request->subject_id === $manager->id, 403, 'Não é possível aprovar alterações na própria conta.');
             $target = User::whereKey($request->subject_id)->lockForUpdate()->first();
