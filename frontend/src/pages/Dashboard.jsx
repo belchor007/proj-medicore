@@ -16,7 +16,7 @@ const areas = {
   medico: { title: "Área médica", description: "Sua agenda e os cuidados do dia, em um só lugar.", shortcuts: [
     { label: "Minha agenda", detail: "Veja seus atendimentos", path: "/agenda", icon: "calendar" },
     { label: "Pacientes", detail: "Consulte os cadastros", path: "/pacientes", icon: "patients" },
-    { label: "Prontuários", detail: "Em breve", icon: "records" },
+    { label: "Prontuários", detail: "Acompanhe os registros dos pacientes", path: "/prontuarios", icon: "records" },
   ] },
   recepcao: { title: "Recepção", description: "Tudo que você precisa para organizar os atendimentos.", shortcuts: [
     { label: "Agenda de consultas", detail: "Agende e acompanhe consultas", path: "/agenda", icon: "calendar" },

@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\AppointmentController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\ClinicalNoteController;
+use App\Http\Controllers\Api\MedicalRecordController;
 use App\Http\Middleware\EnsureUserIsActive;
 
 
@@ -36,6 +37,9 @@ Route::middleware(['auth:sanctum', EnsureUserIsActive::class])->group(function (
     Route::get('/appointments/{appointment}/clinical-notes', [ClinicalNoteController::class, 'index'])->middleware('can:medical-workspace');
     Route::post('/appointments/{appointment}/clinical-notes', [ClinicalNoteController::class, 'store'])->middleware('can:medical-workspace');
     Route::post('/appointments/{appointment}/complete', [ClinicalNoteController::class, 'complete'])->middleware('can:medical-workspace');
+    Route::get('/medical-records', [MedicalRecordController::class, 'index'])->middleware('can:medical-workspace');
+    Route::get('/medical-records/{patient}', [MedicalRecordController::class, 'show'])->middleware('can:medical-workspace');
+    Route::post('/medical-records/{patient}/entries', [MedicalRecordController::class, 'store'])->middleware('can:medical-workspace');
     Route::put('/appointments/{appointment}', [AppointmentController::class, 'update'])->middleware('can:manage-appointments');
 
     Route::apiResource('patients', PatientController::class)

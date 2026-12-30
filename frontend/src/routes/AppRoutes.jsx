@@ -9,10 +9,12 @@ import Appointments from "../pages/Appointments";
 import Assistant from "../pages/Assistant";
 import CheckIn from "../pages/CheckIn";
 import MedicalVisit from "../pages/MedicalVisit";
+import MedicalRecords from "../pages/MedicalRecords";
+import MedicalRecord from "../pages/MedicalRecord";
 
 const rolePaths = { admin: "/admin", medico: "/medico", recepcao: "/recepcao", financeiro: "/financeiro" };
 
-function ProtectedRoute({ role, users = false, patients = false, appointments = false, assistant = false, checkIn = false, medicalVisit = false }) {
+function ProtectedRoute({ role, users = false, patients = false, appointments = false, assistant = false, checkIn = false, medicalVisit = false, records = false, record = false }) {
   const [state, setState] = useState({ loading: true, user: null, unavailable: false });
   const location = useLocation();
   useEffect(() => {
@@ -34,7 +36,7 @@ function ProtectedRoute({ role, users = false, patients = false, appointments = 
   if (state.unavailable) return <main className="status">Não foi possível conectar ao servidor. Tente novamente mais tarde.</main>;
   if (!state.user || !rolePaths[state.user.role]) return <Navigate to="/" replace />;
   if (!(Array.isArray(role) ? role.includes(state.user.role) : state.user.role === role)) return <Navigate to={rolePaths[state.user.role]} replace />;
-  return users ? <Users currentUser={state.user} /> : patients ? <Patients currentUser={state.user} /> : appointments ? <Appointments currentUser={state.user} /> : assistant ? <Assistant user={state.user} /> : checkIn ? <CheckIn user={state.user} /> : medicalVisit ? <MedicalVisit user={state.user} /> : <Dashboard user={state.user} />;
+  return users ? <Users currentUser={state.user} /> : patients ? <Patients currentUser={state.user} /> : appointments ? <Appointments currentUser={state.user} /> : assistant ? <Assistant user={state.user} /> : checkIn ? <CheckIn user={state.user} /> : medicalVisit ? <MedicalVisit user={state.user} /> : records ? <MedicalRecords user={state.user} /> : record ? <MedicalRecord user={state.user} /> : <Dashboard user={state.user} />;
 }
 
 export default function AppRoutes() {
@@ -46,6 +48,8 @@ export default function AppRoutes() {
     <Route path="/assistente" element={<ProtectedRoute role={["admin", "medico", "recepcao", "financeiro"]} assistant />} />
     <Route path="/check-in" element={<ProtectedRoute role={["admin", "recepcao"]} checkIn />} />
     <Route path="/atendimento/:id" element={<ProtectedRoute role="medico" medicalVisit />} />
+    <Route path="/prontuarios" element={<ProtectedRoute role="medico" records />} />
+    <Route path="/prontuarios/:id" element={<ProtectedRoute role="medico" record />} />
     {Object.entries(rolePaths).map(([role, path]) => <Route key={role} path={path} element={<ProtectedRoute role={role} />} />)}
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></BrowserRouter>;
